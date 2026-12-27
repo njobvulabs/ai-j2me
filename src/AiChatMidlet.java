@@ -460,6 +460,7 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
 
     public void onError(final String message) {
         synchronized (uiLock) {
+            if (uiSuccess != null) return; // ignore late timeout/error after success
             uiError = message == null ? "Error" : message;
             uiSuccess = null;
         }
@@ -505,6 +506,9 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
     }
 
     private void handleSuccessUi(String reply) {
+        if (!sending && activeClient == null) {
+            // duplicate/late callback
+        }
         sending = false;
         activeClient = null;
         if (pendingUserIndex >= 0 && pendingUserIndex < messages.size()) {
@@ -526,6 +530,10 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
     }
 
     private void handleErrorUi(String message) {
+        if (!sending && activeClient == null) {
+            // already handled
+            return;
+        }
         sending = false;
         activeClient = null;
         if (pendingUserIndex >= 0 && pendingUserIndex < messages.size()) {

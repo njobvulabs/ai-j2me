@@ -16,6 +16,7 @@ public class HttpChatClient implements Runnable {
     private final SettingsStore settings;
     private final Listener listener;
     private volatile boolean cancelled;
+    private volatile boolean finished;
     private volatile HttpConnection conn;
     private volatile InputStream is;
     private volatile OutputStream os;
@@ -39,62 +40,40 @@ public class HttpChatClient implements Runnable {
     }
 
     public void run() {
-        int attempts = 0;
-        int maxAttempts = AppConfig.MAX_RETRIES + 1;
-        while (attempts < maxAttempts && !cancelled) {
-            attempts++;
-            try {
-                String result = doRequestOnce();
-                if (cancelled) return;
-                if (result == null) {
-                    // should not happen
-                    fail("Empty response.");
-                    return;
-                }
-                if (result.startsWith("OK:")) {
-                    String reply = result.substring(3).trim();
-                    if (reply.length() == 0) {
-                        fail("No reply from server.");
-                        return;
-                    }
-                    if (reply.length() > AppConfig.MAX_REPLY_CHARS) {
-                        reply = reply.substring(0, AppConfig.MAX_REPLY_CHARS) + "...";
-                    }
-                    if (!cancelled && listener != null) listener.onSuccess(reply);
-                    return;
-                } else if (result.startsWith("ERR:")) {
-                    String msg = result.substring(4);
-                    // retry on transient markers
-                    if (attempts < maxAttempts && isTransient(msg)) {
-                        sleepQuiet(1200);
-                        continue;
-                    }
-                    fail(mapErrorMessage(msg));
-                    return;
-                } else {
-                    fail("Unexpected response.");
-                    return;
-                }
-            } catch (SecurityException se) {
-                fail("Network not allowed by phone.");
+        try {
+            String result = doRequestOnce();
+            if (cancelled || finished) return;
+            if (result == null) {
+                fail("Empty response.");
                 return;
-            } catch (IOException ioe) {
-                if (cancelled) return;
-                if (attempts < maxAttempts) {
-                    sleepQuiet(1200);
-                    continue;
-                }
-                fail(mapIOException(ioe));
-                return;
-            } catch (Throwable t) {
-                if (cancelled) return;
-                fail("Error: " + t.getClass().getName());
-                return;
-            } finally {
-                closeAll();
             }
+            if (result.startsWith("OK:")) {
+                String reply = result.substring(3).trim();
+                if (reply.length() == 0) {
+                    fail("No reply from server.");
+                    return;
+                }
+                if (reply.length() > AppConfig.MAX_REPLY_CHARS) {
+                    reply = reply.substring(0, AppConfig.MAX_REPLY_CHARS) + "...";
+                }
+                succeed(reply);
+                return;
+            } else if (result.startsWith("ERR:")) {
+                fail(mapErrorMessage(result.substring(4)));
+                return;
+            } else {
+                fail("Unexpected response.");
+                return;
+            }
+        } catch (SecurityException se) {
+            if (!cancelled && !finished) fail("Network not allowed by phone.");
+        } catch (IOException ioe) {
+            if (!cancelled && !finished) fail(mapIOException(ioe));
+        } catch (Throwable t) {
+            if (!cancelled && !finished) fail("Error: " + t.getClass().getName());
+        } finally {
+            closeAll();
         }
-        if (!cancelled) fail("Network error. Please try again.");
     }
 
     private String doRequestOnce() throws IOException {
@@ -205,8 +184,16 @@ public class HttpChatClient implements Runnable {
         return "Network error. Check signal or APN.";
     }
 
-    private void fail(String msg) {
-        if (!cancelled && listener != null) listener.onError(msg);
+    private synchronized void succeed(String reply) {
+        if (cancelled || finished) return;
+        finished = true;
+        if (listener != null) listener.onSuccess(reply);
+    }
+
+    private synchronized void fail(String msg) {
+        if (cancelled || finished) return;
+        finished = true;
+        if (listener != null) listener.onError(msg);
     }
 
     private void sleepQuiet(long ms) {
@@ -335,10 +322,10 @@ public class HttpChatClient implements Runnable {
             } catch (Exception ignored) {}
             boolean shouldCancel;
             synchronized (this) {
-                shouldCancel = !done && !cancelled;
+                shouldCancel = !done && !cancelled && !finished;
             }
             if (shouldCancel) {
-                // do not call listener directly here; main run will handle IOException from close
+                // Close stalled connection; main thread will report timeout/failure.
                 closeAll();
             }
         }
