@@ -462,7 +462,8 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
 
     private void handleClientSuccess(final int reqId, final String reply) {
         synchronized (uiLock) {
-            if (reqId != activeRequestId || !sending || uiSuccess != null || uiError != null) return;
+            if (reqId != activeRequestId || !sending || uiSuccess != null) return;
+            // success wins over any queued transient error
             uiSuccess = reply;
             uiError = null;
         }
@@ -473,7 +474,6 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
         synchronized (uiLock) {
             if (reqId != activeRequestId || !sending || uiSuccess != null || uiError != null) return;
             uiError = message == null ? "Error" : message;
-            uiSuccess = null;
         }
         callSeriallySafe();
     }
