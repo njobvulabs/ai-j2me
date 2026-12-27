@@ -347,12 +347,12 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
             return;
         }
 
-        ChatMessage userMsg = new ChatMessage(ChatMessage.ROLE_USER, text, System.currentTimeMillis(), ChatMessage.STATUS_SENDING);
+        ChatMessage userMsg = new ChatMessage(ChatMessage.ROLE_USER, text, System.currentTimeMillis(), ChatMessage.STATUS_SENT);
         messages.addElement(userMsg);
         pendingUserIndex = messages.size() - 1;
         pendingUserText = text;
         chatCanvas.setMessages(messages);
-        chatCanvas.setStatus("Sending...");
+        chatCanvas.setStatus("Waiting for reply...");
         chatCanvas.scrollToEnd();
         chatCanvas.repaint();
 

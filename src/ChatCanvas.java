@@ -156,7 +156,7 @@ public class ChatCanvas extends Canvas {
         String right = menuOpen ? "Close" : "Exit";
         g.drawString(left, 4, y + 3, Graphics.TOP | Graphics.LEFT);
 
-        String center = app.isSending() ? "Sending..." : "2/8 page";
+        String center = app.isSending() ? "Waiting..." : "2/8 page";
         int cw = fontSmall.stringWidth(center);
         g.setColor(app.isSending() ? t.statusWarn : t.textMuted);
         g.drawString(center, (w - cw) / 2, y + 3, Graphics.TOP | Graphics.LEFT);
