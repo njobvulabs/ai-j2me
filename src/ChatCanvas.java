@@ -126,11 +126,7 @@ public class ChatCanvas extends Canvas {
 
         g.setFont(fontSmall);
         g.setColor(t.textMuted);
-        String st = status;
-        if (app.isSending()) {
-            st = "Thinking" + dots();
-        }
-        st = fitText(st, fontSmall, w - 92);
+        String st = fitText(status, fontSmall, w - 92);
         g.drawString(st, 18, 17, Graphics.TOP | Graphics.LEFT);
 
         String badge = fitText(app.getSettings().model, fontSmall, 64);
@@ -160,9 +156,9 @@ public class ChatCanvas extends Canvas {
         String right = menuOpen ? "Close" : "Exit";
         g.drawString(left, 4, y + 3, Graphics.TOP | Graphics.LEFT);
 
-        String center = app.isSending() ? "Waiting..." : "2/8 page";
+        String center = "2/8 page";
         int cw = fontSmall.stringWidth(center);
-        g.setColor(app.isSending() ? t.statusWarn : t.textMuted);
+        g.setColor(t.textMuted);
         g.drawString(center, (w - cw) / 2, y + 3, Graphics.TOP | Graphics.LEFT);
 
         g.setColor(t.textMuted);
@@ -252,8 +248,10 @@ public class ChatCanvas extends Canvas {
         }
 
         if (app.isSending()) {
-            int bw = 56;
-            int bh = 24;
+            String thinking = "Thinking" + dots();
+            int bw = fontSmall.stringWidth(thinking) + 18;
+            if (bw < 72) bw = 72;
+            int bh = fontSmall.getHeight() + 12;
             int bx = margin;
             int by = y;
             if (doDraw) {
@@ -263,7 +261,7 @@ public class ChatCanvas extends Canvas {
                 g.drawRoundRect(bx, by, bw, bh, 10, 10);
                 g.setFont(fontSmall);
                 g.setColor(t.textMuted);
-                g.drawString("AI " + dots(), bx + 8, by + 6, Graphics.TOP | Graphics.LEFT);
+                g.drawString(thinking, bx + 8, by + 5, Graphics.TOP | Graphics.LEFT);
             }
             y += bh + 6;
         }

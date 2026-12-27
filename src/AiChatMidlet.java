@@ -352,7 +352,7 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
         pendingUserIndex = messages.size() - 1;
         pendingUserText = text;
         chatCanvas.setMessages(messages);
-        chatCanvas.setStatus("Waiting for reply...");
+        chatCanvas.setStatus("Ready");
         chatCanvas.scrollToEnd();
         chatCanvas.repaint();
 
