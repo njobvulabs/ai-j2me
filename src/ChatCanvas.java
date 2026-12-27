@@ -23,6 +23,10 @@ public class ChatCanvas extends Canvas {
     private Font fontSmall;
     private Font fontBold;
 
+    private int lastScrollKey = 0;
+    private int scrollRepeatCount = 0;
+    private long lastScrollAt = 0;
+
     public ChatCanvas(AiChatMidlet app) {
         this.app = app;
         setFullScreenMode(true);
@@ -452,13 +456,11 @@ public class ChatCanvas extends Canvas {
         }
 
         if (action == UP) {
-            scrollBy(-lineStep());
-            repaint();
+            handleScrollKey(-1, false);
             return;
         }
         if (action == DOWN) {
-            scrollBy(lineStep());
-            repaint();
+            handleScrollKey(1, false);
             return;
         }
         if (action == LEFT) {
@@ -488,18 +490,29 @@ public class ChatCanvas extends Canvas {
         if (keyCode == KEY_NUM8) { pageScroll(1); repaint(); return; }
         if (keyCode == KEY_NUM7) { jumpToLatest(); repaint(); return; }
         if (keyCode == KEY_NUM9) { app.retryLastIfFailed(); return; }
+        if (keyCode == KEY_STAR) { scrollToTop(); repaint(); return; }
+        if (keyCode == KEY_POUND) { jumpToLatest(); repaint(); return; }
         if (keyCode == KEY_NUM0) { app.cancelSending(); return; }
     }
 
     protected void keyRepeated(int keyCode) {
-        if (menuOpen) return;
         int action = getGameActionSafe(keyCode);
+        if (menuOpen) {
+            if (action == UP) {
+                menuIndex--;
+                if (menuIndex < 0) menuIndex = menuItems.length - 1;
+                repaint();
+            } else if (action == DOWN) {
+                menuIndex++;
+                if (menuIndex >= menuItems.length) menuIndex = 0;
+                repaint();
+            }
+            return;
+        }
         if (action == UP) {
-            scrollBy(-lineStep());
-            repaint();
+            handleScrollKey(-1, true);
         } else if (action == DOWN) {
-            scrollBy(lineStep());
-            repaint();
+            handleScrollKey(1, true);
         }
     }
 
@@ -552,6 +565,25 @@ public class ChatCanvas extends Canvas {
         }
     }
 
+    private void handleScrollKey(int dir, boolean repeated) {
+        long now = System.currentTimeMillis();
+        if (!repeated || lastScrollKey != dir || (now - lastScrollAt) > 300) {
+            scrollRepeatCount = 0;
+        }
+        lastScrollKey = dir;
+        lastScrollAt = now;
+        if (repeated) scrollRepeatCount++;
+
+        int step = lineStep();
+        if (repeated) {
+            if (scrollRepeatCount > 8) step = lineStep() * 6;
+            else if (scrollRepeatCount > 3) step = lineStep() * 3;
+            else step = lineStep() * 2;
+        }
+        scrollBy(dir * step);
+        repaint();
+    }
+
     private int lineStep() {
         return fontBody.getHeight() + 4;
     }
@@ -572,10 +604,6 @@ public class ChatCanvas extends Canvas {
         int step = contentH - lineStep();
         if (step < lineStep()) step = lineStep();
         scrollBy(dir * step);
-        followEnd = false;
-        int maxScroll = totalContentH - contentH;
-        if (maxScroll < 0) maxScroll = 0;
-        if (scrollY >= maxScroll - 2) followEnd = true;
     }
 
     private void jumpToLatest() {
@@ -584,6 +612,11 @@ public class ChatCanvas extends Canvas {
         int maxScroll = totalContentH - contentH;
         if (maxScroll < 0) maxScroll = 0;
         scrollY = maxScroll;
+    }
+
+    private void scrollToTop() {
+        followEnd = false;
+        scrollY = 0;
     }
 
     private int getGameActionSafe(int keyCode) {
