@@ -27,6 +27,12 @@ public class ChatCanvas extends Canvas {
     private int scrollRepeatCount = 0;
     private long lastScrollAt = 0;
 
+    private Vector layouts = new Vector();
+    private int layoutWidth = -1;
+    private int layoutFontBodyH = -1;
+    private int layoutFontSmallH = -1;
+    private long lastPaintAt = 0;
+
     public ChatCanvas(AiChatMidlet app) {
         this.app = app;
         setFullScreenMode(true);
@@ -45,10 +51,12 @@ public class ChatCanvas extends Canvas {
         fontBody = app.getBodyFont();
         fontSmall = app.getSmallFont();
         fontBold = app.getBoldFont();
+        invalidateLayout();
     }
 
     public void setMessages(Vector messages) {
         this.messages = messages == null ? new Vector() : messages;
+        invalidateLayout();
     }
 
     public void setStatus(String status) {
@@ -57,6 +65,91 @@ public class ChatCanvas extends Canvas {
 
     public void scrollToEnd() {
         followEnd = true;
+    }
+
+    private void invalidateLayout() {
+        if (layouts == null) layouts = new Vector();
+        layouts.removeAllElements();
+        layoutWidth = -1;
+    }
+
+    private void ensureLayout(int w) {
+        int maxBubbleW = w - 24;
+        if (maxBubbleW < 80) maxBubbleW = w - 12;
+        int maxTextW = maxBubbleW - 14;
+        if (maxTextW < 20) maxTextW = 20;
+        int bodyH = fontBody.getHeight();
+        int smallH = fontSmall.getHeight();
+
+        boolean same = (layoutWidth == w && layoutFontBodyH == bodyH && layoutFontSmallH == smallH && layouts.size() == messages.size());
+        if (same) {
+            for (int i = 0; i < messages.size(); i++) {
+                Object o = messages.elementAt(i);
+                Object lo = layouts.elementAt(i);
+                if (!(o instanceof ChatMessage) || !(lo instanceof BubbleLayout)) { same = false; break; }
+                if (!((BubbleLayout) lo).matches((ChatMessage) o, maxTextW, bodyH, smallH)) { same = false; break; }
+            }
+        }
+        if (same) return;
+
+        Vector newLayouts = new Vector();
+        for (int i = 0; i < messages.size(); i++) {
+            Object o = messages.elementAt(i);
+            if (!(o instanceof ChatMessage)) continue;
+            ChatMessage m = (ChatMessage) o;
+            BubbleLayout bl = null;
+            if (i < layouts.size()) {
+                Object lo = layouts.elementAt(i);
+                if (lo instanceof BubbleLayout) {
+                    BubbleLayout oldBl = (BubbleLayout) lo;
+                    if (oldBl.matches(m, maxTextW, bodyH, smallH)) bl = oldBl;
+                }
+            }
+            if (bl == null) bl = buildLayout(m, maxTextW, bodyH, smallH);
+            newLayouts.addElement(bl);
+        }
+        layouts = newLayouts;
+        layoutWidth = w;
+        layoutFontBodyH = bodyH;
+        layoutFontSmallH = smallH;
+    }
+
+    private BubbleLayout buildLayout(ChatMessage m, int maxTextW, int bodyH, int smallH) {
+        BubbleLayout bl = new BubbleLayout();
+        bl.msg = m;
+        bl.text = m.text == null ? "" : m.text;
+        bl.role = m.role;
+        bl.status = m.status;
+        bl.time = m.time;
+        bl.maxTextW = maxTextW;
+        bl.fontBodyHeight = bodyH;
+        bl.fontSmallHeight = smallH;
+        bl.label = m.isUser() ? "You" : "AI";
+        bl.lines = wrapText(bl.text, fontBody, maxTextW);
+        bl.textHeight = bl.lines.size() * bodyH;
+        if (bl.textHeight < bodyH) bl.textHeight = bodyH;
+        bl.meta = formatTime(m.time);
+        if (m.isUser()) {
+            if (m.status == ChatMessage.STATUS_SENDING) bl.meta = bl.meta + "  Sending";
+            else if (m.status == ChatMessage.STATUS_SENT) bl.meta = bl.meta + "  Sent";
+            else if (m.status == ChatMessage.STATUS_FAILED) bl.meta = bl.meta + "  Failed";
+        }
+
+        int longest = fontSmall.stringWidth(bl.label);
+        int metaW = fontSmall.stringWidth(bl.meta);
+        if (metaW > longest) longest = metaW;
+        for (int li = 0; li < bl.lines.size(); li++) {
+            String ln = (String) bl.lines.elementAt(li);
+            int lw = fontBody.stringWidth(ln);
+            if (lw > longest) longest = lw;
+        }
+        int bubbleW = longest + 16;
+        if (bubbleW < 64) bubbleW = 64;
+        int maxBubbleW = maxTextW + 14;
+        if (bubbleW > maxBubbleW) bubbleW = maxBubbleW;
+        bl.width = bubbleW;
+        bl.height = bl.textHeight + 16 + smallH;
+        return bl;
     }
 
     protected void paint(Graphics g) {
@@ -75,9 +168,8 @@ public class ChatCanvas extends Canvas {
         int contentH = h - contentTop - footerH - 2;
         if (contentH < 10) contentH = 10;
 
-        // measure
-        g.setClip(0, 0, w, h);
-        totalContentH = drawMessages(g, w, contentTop, contentH, false, t);
+        ensureLayout(w);
+        totalContentH = measureContentHeight();
 
         int maxScroll = totalContentH - contentH;
         if (maxScroll < 0) maxScroll = 0;
@@ -88,17 +180,16 @@ public class ChatCanvas extends Canvas {
         if (scrollY < 0) scrollY = 0;
         if (scrollY > maxScroll) scrollY = maxScroll;
 
+        g.setClip(0, contentTop, w, contentH);
         g.setColor(t.bg);
         g.fillRect(0, contentTop, w, contentH);
-        g.setClip(0, contentTop, w, contentH);
-        drawMessages(g, w, contentTop - scrollY, contentH + scrollY, true, t);
+        drawMessages(g, w, contentTop, contentH, t);
         g.setClip(0, 0, w, h);
 
         if (totalContentH > contentH) {
             drawScrollbar(g, w, contentTop, contentH, maxScroll, t);
         }
 
-        // jump to latest hint
         if (maxScroll > 0 && scrollY < maxScroll - 8) {
             drawJumpHint(g, w, contentTop + contentH - 18, t);
         }
@@ -166,56 +257,45 @@ public class ChatCanvas extends Canvas {
         return fh;
     }
 
-    private int drawMessages(Graphics g, int w, int topY, int contentH, boolean doDraw, Theme t) {
-        int y = topY + 6;
+    private int measureContentHeight() {
+        int total = 6;
+        for (int i = 0; i < layouts.size(); i++) {
+            Object o = layouts.elementAt(i);
+            if (!(o instanceof BubbleLayout)) continue;
+            total += ((BubbleLayout) o).height + 6;
+        }
+        if (app.isSending()) {
+            int bh = fontSmall.getHeight() + 12;
+            total += bh + 6;
+        }
+        if (total < 0) total = 0;
+        return total;
+    }
+
+    private int drawMessages(Graphics g, int w, int topY, int contentH, Theme t) {
         int margin = 6;
-        int maxBubbleW = w - 24;
-        if (maxBubbleW < 80) maxBubbleW = w - 12;
+        int y = topY + 6 - scrollY;
+        int viewTop = topY;
+        int viewBottom = topY + contentH;
 
-        for (int i = 0; i < messages.size(); i++) {
-            Object o = messages.elementAt(i);
-            if (!(o instanceof ChatMessage)) continue;
-            ChatMessage m = (ChatMessage) o;
-            boolean isUser = m.isUser();
+        for (int i = 0; i < layouts.size(); i++) {
+            Object o = layouts.elementAt(i);
+            if (!(o instanceof BubbleLayout)) continue;
+            BubbleLayout bl = (BubbleLayout) o;
+            ChatMessage m = bl.msg;
+            boolean isUser = m != null && m.isUser();
 
-            String label = isUser ? "You" : "AI";
-            String text = m.text == null ? "" : m.text;
-            Vector lines = wrapText(text, fontBody, maxBubbleW - 14);
-            int lineH = fontBody.getHeight();
-            int textH = lines.size() * lineH;
-            if (textH < lineH) textH = lineH;
-
-            String meta = formatTime(m.time);
-            if (isUser) {
-                if (m.status == ChatMessage.STATUS_SENDING) meta = meta + "  Sending";
-                else if (m.status == ChatMessage.STATUS_SENT) meta = meta + "  Sent";
-                else if (m.status == ChatMessage.STATUS_FAILED) meta = meta + "  Failed";
-            }
-            int metaH = fontSmall.getHeight();
-            int bubbleH = textH + 16 + metaH;
-
-            int longest = fontSmall.stringWidth(label);
-            int metaW = fontSmall.stringWidth(meta);
-            if (metaW > longest) longest = metaW;
-            for (int li = 0; li < lines.size(); li++) {
-                String ln = (String) lines.elementAt(li);
-                int lw = fontBody.stringWidth(ln);
-                if (lw > longest) longest = lw;
-            }
-            int bubbleW = longest + 16;
-            if (bubbleW < 64) bubbleW = 64;
-            if (bubbleW > maxBubbleW) bubbleW = maxBubbleW;
-
+            int bubbleW = bl.width;
+            int bubbleH = bl.height;
             int bx = isUser ? (w - margin - bubbleW) : margin;
             int by = y;
 
-            if (doDraw) {
+            if (by + bubbleH >= viewTop - 20 && by <= viewBottom + 20) {
                 int bubbleColor = isUser ? t.userBubble : t.botBubble;
                 int borderColor = isUser ? t.userBubbleBorder : t.botBubbleBorder;
                 int textColor = isUser ? t.userText : t.botText;
 
                 g.setColor(0x0A0A0A);
-                // shadow only subtle on dark themes; cheap 1px offset
                 g.fillRoundRect(bx + 1, by + 1, bubbleW, bubbleH, 10, 10);
 
                 g.setColor(bubbleColor);
@@ -224,16 +304,16 @@ public class ChatCanvas extends Canvas {
                 g.drawRoundRect(bx, by, bubbleW, bubbleH, 10, 10);
 
                 g.setFont(fontSmall);
-                g.setColor(isUser ? t.accent : t.accent);
-                g.drawString(label, bx + 7, by + 3, Graphics.TOP | Graphics.LEFT);
+                g.setColor(t.accent);
+                g.drawString(bl.label, bx + 7, by + 3, Graphics.TOP | Graphics.LEFT);
 
                 g.setFont(fontBody);
                 g.setColor(textColor);
                 int ty = by + 14;
-                for (int li = 0; li < lines.size(); li++) {
-                    String ln = (String) lines.elementAt(li);
+                for (int li = 0; li < bl.lines.size(); li++) {
+                    String ln = (String) bl.lines.elementAt(li);
                     g.drawString(ln, bx + 7, ty, Graphics.TOP | Graphics.LEFT);
-                    ty += lineH;
+                    ty += fontBody.getHeight();
                 }
 
                 g.setFont(fontSmall);
@@ -241,10 +321,13 @@ public class ChatCanvas extends Canvas {
                 if (isUser && m.status == ChatMessage.STATUS_FAILED) metaColor = t.danger;
                 else if (isUser && m.status == ChatMessage.STATUS_SENDING) metaColor = t.statusWarn;
                 g.setColor(metaColor);
-                g.drawString(meta, bx + 7, by + bubbleH - metaH - 3, Graphics.TOP | Graphics.LEFT);
+                g.drawString(bl.meta, bx + 7, by + bubbleH - fontSmall.getHeight() - 3, Graphics.TOP | Graphics.LEFT);
             }
 
             y += bubbleH + 6;
+            if (y > viewBottom + 40) {
+                break;
+            }
         }
 
         if (app.isSending()) {
@@ -254,7 +337,7 @@ public class ChatCanvas extends Canvas {
             int bh = fontSmall.getHeight() + 12;
             int bx = margin;
             int by = y;
-            if (doDraw) {
+            if (by + bh >= viewTop - 20 && by <= viewBottom + 20) {
                 g.setColor(t.botBubble);
                 g.fillRoundRect(bx, by, bw, bh, 10, 10);
                 g.setColor(t.botBubbleBorder);
@@ -266,16 +349,14 @@ public class ChatCanvas extends Canvas {
             y += bh + 6;
         }
 
-        if (messages.size() == 0 && !app.isSending() && doDraw) {
+        if (layouts.size() == 0 && !app.isSending()) {
             g.setFont(fontBody);
             g.setColor(t.textMuted);
             g.drawString("No messages yet.", 10, topY + 10, Graphics.TOP | Graphics.LEFT);
             g.drawString("Press Menu > Send.", 10, topY + 10 + fontBody.getHeight() + 2, Graphics.TOP | Graphics.LEFT);
         }
 
-        int total = y - (topY + 6) + 6;
-        if (total < 0) total = 0;
-        return total;
+        return totalContentH;
     }
 
     private void drawJumpHint(Graphics g, int w, int y, Theme t) {
@@ -579,6 +660,10 @@ public class ChatCanvas extends Canvas {
             else step = lineStep() * 2;
         }
         scrollBy(dir * step);
+        if (repeated) {
+            if ((now - lastPaintAt) < 60) return;
+        }
+        lastPaintAt = now;
         repaint();
     }
 
