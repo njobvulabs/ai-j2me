@@ -1,0 +1,12 @@
+Njobvu AI (J2ME) - Tecno T455 install notes
+
+1. Build on PC: bash ./build.sh
+2. Output files: dist/NjobvuAI.jar and dist/NjobvuAI.jad
+3. Copy BOTH .jar and .jad to phone storage/SD card (same folder).
+4. On the phone, open File Manager, locate NjobvuAI.jad (preferred) or NjobvuAI.jar and install.
+5. If install fails with size/type mismatch, re-copy both files and install the .jad.
+
+Config (before build): edit src/AppConfig.java to change API URL/model/system prompt.
+Default uses apiaifree.com over HTTP (no API key).
+
+Controls: Up/Down scroll, Fire/Left softkey opens menu, Right softkey Back/Exit. In menu: Send, New chat, Settings, Clear chat, About/Help, Exit.
