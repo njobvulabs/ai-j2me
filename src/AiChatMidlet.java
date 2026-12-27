@@ -32,6 +32,7 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
     private boolean sending;
     private String pendingUserText;
     private int pendingUserIndex = -1;
+    private int activeRequestId = 0;
 
     private TextBox inputBox;
     private Command inputSendCmd;
@@ -356,7 +357,16 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
         chatCanvas.repaint();
 
         sending = true;
-        activeClient = new HttpChatClient(text, messages, settings, this);
+        activeRequestId++;
+        final int reqId = activeRequestId;
+        activeClient = new HttpChatClient(text, messages, settings, new HttpChatClient.Listener() {
+            public void onSuccess(String reply) {
+                handleClientSuccess(reqId, reply);
+            }
+            public void onError(String message) {
+                handleClientError(reqId, message);
+            }
+        });
         activeClient.start();
         saveAll();
     }
@@ -450,22 +460,30 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
         }
     }
 
-    public void onSuccess(final String reply) {
+    private void handleClientSuccess(final int reqId, final String reply) {
         synchronized (uiLock) {
-            if (!sending || uiSuccess != null || uiError != null) return;
+            if (reqId != activeRequestId || !sending || uiSuccess != null || uiError != null) return;
             uiSuccess = reply;
             uiError = null;
         }
         callSeriallySafe();
     }
 
-    public void onError(final String message) {
+    private void handleClientError(final int reqId, final String message) {
         synchronized (uiLock) {
-            if (!sending || uiSuccess != null || uiError != null) return;
+            if (reqId != activeRequestId || !sending || uiSuccess != null || uiError != null) return;
             uiError = message == null ? "Error" : message;
             uiSuccess = null;
         }
         callSeriallySafe();
+    }
+
+    public void onSuccess(final String reply) {
+        handleClientSuccess(activeRequestId, reply);
+    }
+
+    public void onError(final String message) {
+        handleClientError(activeRequestId, message);
     }
 
     public void uiTick() {

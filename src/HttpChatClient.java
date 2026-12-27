@@ -81,9 +81,6 @@ public class HttpChatClient implements Runnable {
         if (url == null || url.trim().length() == 0) url = AppConfig.DEFAULT_API_URL;
         url = url.trim();
 
-        Watchdog wd = new Watchdog(AppConfig.READ_TIMEOUT_MS);
-        wd.start();
-
         try {
             String payload = buildPayload();
             conn = (HttpConnection) Connector.open(url);
@@ -105,8 +102,9 @@ public class HttpChatClient implements Runnable {
 
             int code = conn.getResponseCode();
             try {
-                is = conn.openInputStream();
+                is = (code >= 200 && code < 400) ? conn.openInputStream() : conn.openInputStream();
             } catch (IOException ioe) {
+                // try error stream fallback below by reading nothing
                 is = null;
             }
             String body = readAll(is);
@@ -116,7 +114,6 @@ public class HttpChatClient implements Runnable {
                 String err = JsonUtil.extractErrorMessage(body);
                 if (err == null || err.length() == 0) err = "HTTP " + code;
                 else err = "HTTP " + code + ": " + err;
-                // attach code for retry logic
                 if (code == 429) return "ERR:RATE:" + err;
                 if (code >= 500) return "ERR:SERVER:" + err;
                 if (code == 401 || code == 403) return "ERR:AUTH:" + err;
@@ -133,7 +130,6 @@ public class HttpChatClient implements Runnable {
                 if (err != null && err.length() > 0) {
                     return "ERR:" + err;
                 }
-                // non-json or unexpected
                 if (body.indexOf('{') < 0 && body.indexOf('[') < 0) {
                     return "ERR:BAD:Server returned non-JSON response.";
                 }
@@ -141,7 +137,7 @@ public class HttpChatClient implements Runnable {
             }
             return "OK:" + reply;
         } finally {
-            wd.cancel();
+            // no watchdog cancel needed
         }
     }
 
@@ -298,36 +294,5 @@ public class HttpChatClient implements Runnable {
         return s.substring(0, max);
     }
 
-    private class Watchdog implements Runnable {
-        private final long timeoutMs;
-        private boolean done;
 
-        Watchdog(long timeoutMs) {
-            this.timeoutMs = timeoutMs;
-            this.done = false;
-        }
-
-        public void start() {
-            Thread t = new Thread(this);
-            t.start();
-        }
-
-        public synchronized void cancel() {
-            done = true;
-        }
-
-        public void run() {
-            try {
-                Thread.sleep(timeoutMs);
-            } catch (Exception ignored) {}
-            boolean shouldCancel;
-            synchronized (this) {
-                shouldCancel = !done && !cancelled && !finished;
-            }
-            if (shouldCancel) {
-                // Close stalled connection; main thread will report timeout/failure.
-                closeAll();
-            }
-        }
-    }
 }
