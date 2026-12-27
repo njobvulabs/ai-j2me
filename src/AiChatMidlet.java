@@ -161,7 +161,7 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
             ChatMessage m = (ChatMessage) o;
             if (m.text == null) m.text = "";
             if (m.text.length() > AppConfig.MAX_REPLY_CHARS) m.text = m.text.substring(0, AppConfig.MAX_REPLY_CHARS);
-            if (m.status == ChatMessage.STATUS_SENDING) m.status = ChatMessage.STATUS_FAILED;
+            if (m.status == ChatMessage.STATUS_SENDING && !sending) m.status = ChatMessage.STATUS_FAILED;
             total += m.text.length();
         }
         while (messages.size() > AppConfig.MAX_HISTORY * 2) messages.removeElementAt(0);
@@ -452,6 +452,7 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
 
     public void onSuccess(final String reply) {
         synchronized (uiLock) {
+            if (!sending || uiSuccess != null || uiError != null) return;
             uiSuccess = reply;
             uiError = null;
         }
@@ -460,7 +461,7 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
 
     public void onError(final String message) {
         synchronized (uiLock) {
-            if (uiSuccess != null) return; // ignore late timeout/error after success
+            if (!sending || uiSuccess != null || uiError != null) return;
             uiError = message == null ? "Error" : message;
             uiSuccess = null;
         }
@@ -506,9 +507,7 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
     }
 
     private void handleSuccessUi(String reply) {
-        if (!sending && activeClient == null) {
-            // duplicate/late callback
-        }
+        if (!sending) return;
         sending = false;
         activeClient = null;
         if (pendingUserIndex >= 0 && pendingUserIndex < messages.size()) {
@@ -530,10 +529,7 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
     }
 
     private void handleErrorUi(String message) {
-        if (!sending && activeClient == null) {
-            // already handled
-            return;
-        }
+        if (!sending) return;
         sending = false;
         activeClient = null;
         if (pendingUserIndex >= 0 && pendingUserIndex < messages.size()) {
