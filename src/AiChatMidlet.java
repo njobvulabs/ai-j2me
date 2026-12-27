@@ -367,7 +367,7 @@ public class AiChatMidlet extends MIDlet implements CommandListener, HttpChatCli
             Object o = messages.elementAt(i);
             if (!(o instanceof ChatMessage)) continue;
             ChatMessage m = (ChatMessage) o;
-            if (m.role == ChatMessage.ROLE_USER && m.status == ChatMessage.STATUS_FAILED) {
+            if (m.role == ChatMessage.ROLE_USER && (m.status == ChatMessage.STATUS_FAILED || m.status == ChatMessage.STATUS_SENDING)) {
                 String text = m.text;
                 messages.removeElementAt(i);
                 saveAll();
